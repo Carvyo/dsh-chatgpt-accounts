@@ -1,0 +1,131 @@
+{
+  "name": "dsh-chatgpt-accounts",
+  "version": "0.14.4",
+  "type": "module",
+  "description": "Manage ChatGPT accounts, sync models, track usage and generate or edit images in DeepSeek Harness through Codex.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Carvyo/dsh-chatgpt-accounts.git"
+  },
+  "homepage": "https://github.com/Carvyo/dsh-chatgpt-accounts#readme",
+  "bugs": { "url": "https://github.com/Carvyo/dsh-chatgpt-accounts/issues" },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "chatgpt",
+    "oauth"
+  ],
+  "engines": {
+    "dsh": "^0.4.0-alpha.1"
+  },
+  "dependencies": {
+    "@openai/codex": "0.177.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-app-boot": "^0.4.0-alpha.1",
+    "@deepseek-ai/dsh-llm": "^0.4.0-alpha.1",
+    "@deepseek-ai/dsh-typert-protocol": "^0.4.0-alpha.1"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-app-boot": { "optional": true },
+    "@deepseek-ai/dsh-llm": { "optional": true },
+    "@deepseek-ai/dsh-typert-protocol": { "optional": true }
+  },
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./client": "./client.js",
+    "./locale/*.json": "./Locales 语言/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "Locales 语言/en.json",
+    "Locales 语言/zh.json",
+    "Tests 测试/accounts.test.mjs",
+    "Tests 测试/adapter.test.mjs",
+    "Tests 测试/channel-image-task.test.mjs",
+    "Tests 测试/client-quota.test.mjs",
+    "Tests 测试/compaction-threshold.test.mjs",
+    "Tests 测试/diagnostics.test.mjs",
+    "Tests 测试/host.test.mjs",
+    "Tests 测试/local-codex-image.test.mjs",
+    "Tests 测试/local-codex-quota.test.mjs",
+    "Tests 测试/local-image-session.test.mjs",
+    "Tests 测试/managed-codex-quota.test.mjs",
+    "Tests 测试/persistent-budget.test.mjs",
+    "Tests 测试/plugin-detail.test.mjs",
+    "Tests 测试/preset-threshold-integration.test.mjs",
+    "Tests 测试/runtime.mjs",
+    "Tests 测试/session-fixture.mjs",
+    "Tests 测试/tool-prefix.test.mjs",
+    "Upstream 参考实现/LICENSE",
+    "Upstream 参考实现/lib/abort.js",
+    "Upstream 参考实现/lib/api/client.js",
+    "Upstream 参考实现/lib/api/events.js",
+    "Upstream 参考实现/lib/auth/credential.js",
+    "Upstream 参考实现/lib/auth/protocol.js",
+    "Upstream 参考实现/lib/convert/blocks.js",
+    "Upstream 参考实现/lib/convert/harness.js",
+    "Upstream 参考实现/lib/convert/images.js",
+    "Upstream 参考实现/lib/convert/replay.js",
+    "Upstream 参考实现/lib/convert/request.js",
+    "account-label.js",
+    "accounts-oauth.js",
+    "accounts-storage.js",
+    "accounts.js",
+    "adapter-models.js",
+    "adapter-rpc.js",
+    "adapter-stream.js",
+    "adapter-tool-schema.js",
+    "adapter.js",
+    "channel-image-task.js",
+    "client.js",
+    "codex-response-usage.js",
+    "compaction-threshold.js",
+    "cordis.patch.yml",
+    "diagnostics.js",
+    "icon.svg",
+    "index.js",
+    "local-codex-image.js",
+    "local-codex-quota.js",
+    "local-image-session.js",
+    "locale/detail.en.md",
+    "locale/en.json",
+    "locale/zh.json",
+    "login-recovery.js",
+    "managed-codex-quota.js",
+    "persistent-budget.js",
+    "preferences.js",
+    "quota.js",
+    "docs/images-dark.png",
+    "docs/models-dark.png",
+    "docs/models-light.png",
+    "docs/preferences-light.png",
+    "CONTRIBUTING.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-model-selection",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-attachment"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --import \"./Tests 测试/runtime.mjs\" --test \"Tests 测试/*.test.mjs\""
+  }
+}
