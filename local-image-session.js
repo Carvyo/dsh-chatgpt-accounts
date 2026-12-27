@@ -8,6 +8,10 @@ const toolName = 'codex_generate_image'
 const referenceTypes = new Set(['image/png', 'image/jpeg', 'image/webp'])
 // DSH 在普通轮次也会写入这些上下文消息，它们本身没有派发任务。
 const hostContextSources = new Set(['runtime-context', 'time-context', 'skill-catalog'])
+const dimensionsSchema = {
+  type: 'object', additionalProperties: false, required: ['width', 'height'],
+  properties: { width: { type: 'integer' }, height: { type: 'integer' } },
+}
 const imageSchema = {
   type: 'object', additionalProperties: false,
   required: ['attachmentId', 'mediaType', 'bytes', 'width', 'height'],
@@ -15,8 +19,8 @@ const imageSchema = {
     attachmentId: { type: 'string' }, mediaType: { type: 'string' },
     bytes: { type: 'integer' }, width: { type: 'integer' }, height: { type: 'integer' },
     name: { type: 'string' },
-    originalDimensions: { type: 'object', additionalProperties: false, required: ['width', 'height'],
-      properties: { width: { type: 'integer' }, height: { type: 'integer' } } },
+    originalDimensions: dimensionsSchema,
+    coordinateSpace: dimensionsSchema,
   },
 }
 

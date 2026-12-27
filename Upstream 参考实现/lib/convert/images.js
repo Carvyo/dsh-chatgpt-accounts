@@ -1,3 +1,4 @@
+import { requestImageHandleText } from '@deepseek-ai/dsh-llm';
 import { abortable, assertNotAborted } from "../abort.js";
 function failure(message, code = 'UNSUPPORTED_CONTENT') {
     return Object.assign(new Error(message), { code });
@@ -13,6 +14,17 @@ function imageRef(value) {
         throw failure('ChatGPT image input requires a valid durable image attachment reference');
     }
     return value;
+}
+// 缩放截图的坐标系属于这次引用，不能按附件 ID 复用另一条消息的坐标。
+function attachmentText(ref) {
+    const space = ref.coordinateSpace;
+    if (Number.isSafeInteger(space?.width) && space.width > 0
+        && Number.isSafeInteger(space.height) && space.height > 0
+        && (space.width !== ref.width || space.height !== ref.height)) {
+        // 复用宿主的坐标换算说明。仅发送已验证的编号和尺寸，不引入本地文件名。
+        return requestImageHandleText({ attachmentId: JSON.stringify(ref.attachmentId), coordinateSpace: space }, ref);
+    }
+    return `DSH image attachment ${JSON.stringify(ref.attachmentId)} (${ref.width}x${ref.height}).`;
 }
 function identity(ref) {
     return JSON.stringify([ref.attachmentId, ref.mediaType, ref.bytes, ref.width, ref.height]);
@@ -98,7 +110,7 @@ export async function prepareImages(request, options) {
                 // 像素不带附件编号。保留每张图的宿主编号，编辑工具才能精确选择此前的参考图。
                 const ref = imageRef(block['attachment']);
                 return [
-                    { type: 'text', text: `DSH image attachment ${JSON.stringify(ref.attachmentId)} (${ref.width}x${ref.height}).` },
+                    { type: 'text', text: attachmentText(ref) },
                     { type: 'image', url: urls.get(ref.attachmentId) },
                 ];
             }),

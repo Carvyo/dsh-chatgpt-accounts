@@ -19,9 +19,9 @@ Install the generated `dsh-chatgpt-accounts-<version>.tgz` in DSH. DSH fetches d
 
 ## 离线测试 · Offline tests
 
-完整测试需要匹配版本的 DSH 运行库，单独执行 `npm install` 无法提供这些宿主模块。以下命令适用于 Windows x64、Node.js 24 与 DSH 0.4.0-alpha.1。请从仓库根目录新开 PowerShell 窗口，使用独立的测试数据目录。测试使用模拟登录、模型和图片，无需真实账号。
+完整测试需要匹配版本的 DSH 运行库，单独执行 `npm install` 无法提供这些宿主模块。以下命令适用于 Windows x64、Node.js 24 与 DSH 0.4.0-rc.1。请从仓库根目录新开 PowerShell 窗口，使用独立的测试数据目录。测试使用模拟登录、模型和图片，无需真实账号。
 
-The tests need a matching DSH runtime with its host modules. Use a fresh PowerShell session at the repository root. These commands target Windows x64, Node.js 24 and DSH 0.4.0-alpha.1. Tests use mock accounts and responses. Keep all data separate from your normal profile.
+The tests need a matching DSH runtime with its host modules. Use a fresh PowerShell session at the repository root. These commands target Windows x64, Node.js 24 and DSH 0.4.0-rc.1. Tests use mock accounts and responses. Keep all data separate from your normal profile.
 
 **1. 准备隔离目录 · Prepare an isolated directory**
 

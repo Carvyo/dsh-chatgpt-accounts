@@ -1,6 +1,6 @@
 {
   "name": "dsh-chatgpt-accounts",
-  "version": "0.14.4",
+  "version": "0.14.5",
   "type": "module",
   "description": "Manage ChatGPT accounts, sync models, track usage and generate or edit images in DeepSeek Harness through Codex.",
   "license": "MIT",

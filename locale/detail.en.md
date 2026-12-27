@@ -4,13 +4,13 @@
 
 Use your ChatGPT accounts in [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) on the desktop. Pick a model under the account you want to use, work with DSH tools, generate and edit images, and check the remaining allowance in the sidebar.
 
-**Tested configuration** · Plugin `0.14.4` · DSH `0.4.0-alpha.1` (preview) · Codex `0.177.1`. Offline tests ran on Windows x64.
+**Tested configuration** · Plugin `0.14.5` · DSH `0.4.0-rc.1` (preview) · Codex `0.177.1`. Offline tests ran on Windows x64.
 
 > This is an independent community plugin for a trusted local desktop. Bind DSH to loopback and turn off remote access. Chat and images use the selected account’s allowance. Available models and tools depend on your plan and workspace.
 
 ## Quick start
 
-1. Download [`dsh-chatgpt-accounts-0.14.4.tgz`](https://github.com/Carvyo/dsh-chatgpt-accounts/releases/download/v0.14.4/dsh-chatgpt-accounts-0.14.4.tgz) from [GitHub Releases](https://github.com/Carvyo/dsh-chatgpt-accounts/releases/latest) or [build the package yourself](../CONTRIBUTING.md). Install the `.tgz` file in DSH. The source ZIP is for development.
+1. For the local build, use `dsh-chatgpt-accounts-0.14.5.tgz` or [build from source](../CONTRIBUTING.md). Public releases are on [GitHub](https://github.com/Carvyo/dsh-chatgpt-accounts/releases). The source ZIP is for development.
 2. In DSH, open **Plugins → Add plugin**, select the package and enable it. Installation and updates need internet access to fetch the Codex component for your platform.
 3. Open **Plugins → ChatGPT accounts → Settings** and choose **Sign in with ChatGPT**. Confirm your account and workspace on OpenAI’s page. If the browser does not open, choose **Authorize in browser**. Keep the authorization link private.
 4. Back in DSH, choose a model and reasoning level under **ChatGPT · account name** in the conversation model picker. Models sync on sign-in. Use **Models → Sync models** whenever you want to refresh the list.
@@ -29,7 +29,7 @@ The screenshots use sample data and show the Chinese interface. [Light theme](..
 | Find a model | Select the account, open **Models**, sync, and search by name or ID. Turn off **Enabled only** to see disabled entries. Switching accounts resets the filter. |
 | Set a context window | Use the account maximum, 128K, 256K, 512K, 1M or a custom token count. A manual setting affects DSH budgeting and compaction. The service still enforces its own limits. |
 | Change speed | Select the reasoning level in the conversation. A lightning switch appears when fast mode is available. Fast mode can consume allowance more quickly. The preference is specific to the conversation, account and model. |
-| Check the compaction threshold | The conversation context panel estimates the threshold before sending. The active policy, window and output reservation determine the actual threshold. Hide it under **Preferences**. |
+| Check the compaction threshold | The conversation context panel estimates the threshold before sending. Since DSH 0.4.0-alpha.2, the active window ratio and compaction headroom determine the threshold. Output reservation only affects a proportionally retained conversation tail. Hide it under **Preferences**. |
 
 Sync queries the account and workspace catalog without sending a test message. New models are enabled by default. Disabled models and custom windows survive a sync. **Enablement and window settings are shared across local accounts by model ID.** A failed sync leaves the old list in place.
 

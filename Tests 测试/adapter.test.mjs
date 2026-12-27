@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {PassThrough} from 'node:stream'
-import {BlockAssembler} from '@deepseek-ai/dsh-llm'
+import {BlockAssembler, requestImageHandleText} from '@deepseek-ai/dsh-llm'
 import {registerAdapters, providerId} from '../adapter.js'
 import {dshUsage, rpcFailure} from '../adapter-rpc.js'
 import {modelToolParameters} from '../adapter-tool-schema.js'
@@ -377,6 +377,45 @@ test('压缩、切号与工具回传只重放 DSH 本次给出的历史；用户
   assert.equal(forks.length, 2)
   assert.equal(forks[0].params.threadId, forks[1].params.threadId)
   assert.ok(forks.every(c => c.params.experimentalPredictionMode && c.params.ephemeral))
+})
+
+test('用户截图和工具截图按各次引用标注坐标系，同一附件只读取一次', async () => {
+  const ref = {attachmentId:'screen-7',mediaType:'image/png',width:800,height:450,bytes:3}
+  const image = coordinateSpace => ({type:'image',attachment:{...ref,coordinateSpace,name:'private.png'}})
+  let reads = 0
+  const h = harness(undefined,{async readImage(){reads++;return {ref,data:Buffer.from([1,2,3])}}})
+  const tool = image({width:1600,height:900})
+  const user = image({width:1200,height:675})
+  await h.call('a',{messages:[
+    {role:'assistant',content:[{type:'tool-call',id:'call-1',name:'echo',arguments:'{}'}]},
+    {role:'tool',toolCallId:'call-1',content:[tool]},
+    {role:'user',content:[user]},
+  ]})
+  assert.equal(reads,1)
+  const prior = h.calls.find(c=>c.method==='thread/inject_items' && c.params.threadId==='thread-0').params.items
+  const output = prior.find(row=>row.type==='function_call_output').output
+  const input = h.calls.find(c=>c.method==='turn/start').params.input
+  for (const [parts,block] of [[output,tool],[input,user]]) {
+    const descriptor = parts.find(part=>part.text?.includes('screen-7')).text
+    assert.equal(descriptor,requestImageHandleText({
+      attachmentId:'"screen-7"',coordinateSpace:block.attachment.coordinateSpace,
+    },ref))
+    assert.doesNotMatch(descriptor,/private\.png/)
+    assert.equal(parts.at(-1).image_url ?? parts.at(-1).url,'data:image/png;base64,AQID')
+  }
+})
+
+test('同尺寸、缺失或无效坐标信息不改变既有图片前缀，原图尺寸不能充当坐标系', async () => {
+  const ref = {attachmentId:'still',mediaType:'image/png',width:16,height:10,bytes:3}
+  const h = harness(undefined,{async readImage(){return {ref,data:Buffer.from([1,2,3])}}})
+  const sizes = [undefined,{width:16,height:10},{width:-1,height:20},{width:'32',height:20},
+    {width:32,height:0},{width:32,height:20.5},{width:32,height:2**53}]
+  for (const coordinateSpace of sizes) {
+    const image = {type:'image',attachment:{...ref,originalDimensions:{width:32,height:20},coordinateSpace}}
+    await h.call('a',{messages:[{role:'user',content:[image]}]})
+    const input = h.calls.at(-1).params.input
+    assert.equal(input.at(-2).text,'DSH image attachment "still" (16x10).')
+  }
 })
 
 test('速率、无额度、快速模式不可用与窗口错误返回给 DSH', async () => {

@@ -6,18 +6,25 @@ import { PersistedSessionDataService } from '@deepseek-ai/dsh-session-data-persi
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import { readSessionThreshold } from '../compaction-threshold.js'
+import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot'
+
+const legacy = getDshRuntimeVersion().split('+')[0] === '0.4.0-alpha.1'
 
 function setup(config, modelInfo, session = createTestSession('threshold-fixture')) {
   const ctx = new Context()
   const signal = new AbortController().signal
-  let measured = 0, pruned = 0, queries = 0
+  let measured = 0, checks = 0, queries = 0
   ctx.provide('sessions', {get: id => id === session.id ? session : undefined})
   ctx.provide('llm', {resolveModelInfo: async () => {
     queries++
     return typeof modelInfo === 'function' ? modelInfo() : modelInfo
   }})
-  ctx.provide('tokenMeter', {measure: () => ({totalTokens: measured, nodes: []})})
-  ctx.provide('toolResultPruner', {pruneSession: () => { pruned++; measured = 0 }})
+  // 新版达到阈值才枚举压缩范围。空列表避免生成真实摘要。
+  ctx.provide('tokenMeter', {measure: () => ({
+    totalTokens: measured,
+    get nodes() { checks++; return [] },
+  })})
+  if (legacy) ctx.provide('toolResultPruner', {pruneSession: () => { checks++; measured = 0 }})
   new PersistedSessionDataService(ctx)
   new SessionProjectionRegistry(ctx)
   const engine = new BasicCompactionEngine(ctx, config)
@@ -26,7 +33,7 @@ function setup(config, modelInfo, session = createTestSession('threshold-fixture
     if (maxTokens != null) config.maxTokens = maxTokens
     session.append('request/header', {header: {config, ...(fromAdapter && {adapterDefaults:{maxTokens:true}})}, reason: 'change'})
   }
-  return {ctx,session,queries: () => queries,pruned: () => pruned,select,
+  return {ctx,session,queries: () => queries,checks: () => checks,select,
     read: (provider,model) => readSessionThreshold(ctx,session.id,provider,model),
     async switchStep(tokens, provider, model) {
       measured = tokens
@@ -64,45 +71,47 @@ function withPreset(t, info) {
     read: (provider, model, preview) => readSessionThreshold(ctx,host.session.id,provider,model,preview)}
 }
 
-test('有预设时只按该 Agent 的引擎读取 256k / 1M 窗口，对照真实压力裁剪边界', async t => {
+test('有预设时只按该 Agent 的引擎读取 256k / 1M 窗口，对照真实自动压缩边界', async t => {
   const info = {context:{contextWindow:256000},defaultMaxTokens:32000}
   const {host, preset, agent, calls, read} = withPreset(t, info)
   assert.deepEqual(await read('account','model'), {status:'unavailable'}, '请求头尚未提交')
   host.select('account','model')
-  for (const [window, expected] of [[256000,158464], [1000000,800000]]) {
-    // 256k: 256000 − 32000 − 65536；1M: 1000000 × 0.8。
+  for (const [window, expected] of [[256000,legacy ? 158464 : 223232], [1000000,legacy ? 800000 : 900000]]) {
+    // rc.1 分别受 32768 余量和 90% 窗口比例限制。
     info.context.contextWindow = window
-    const before = preset.pruned()
+    const before = preset.checks()
     assert.deepEqual(await read('account','model'), {status:'ready',tokens:expected})
-    assert.equal(preset.pruned(), before, '只读查询不裁剪')
+    assert.equal(preset.checks(), before, '只读查询不裁剪')
     await preset.step(expected - 1)
-    assert.equal(preset.pruned(), before)
+    assert.equal(preset.checks(), before)
     await preset.step(expected)
-    assert.equal(preset.pruned(), before + 1)
+    assert.equal(preset.checks(), before + 1)
   }
   assert.ok(calls.some(([candidate, key]) => candidate === agent && key === 'compaction'))
-  assert.equal(host.pruned(), 0)
+  assert.equal(host.checks(), 0)
   assert.deepEqual(await read('account','pending-model'), {status:'unavailable'}, '未提交的切换目标不是精确读数')
 })
 
-test('切到 256K 时先按新模型的默认输出预留预估，发出请求后读取实际值', async t => {
+test('切到 256K 时先显示预估，提交请求头后使用精确读数', async t => {
   const {host, read} = withPreset(t, {context:{contextWindow:256000}, defaultMaxTokens:32000})
   host.select('a','old',96000,true)
-  assert.deepEqual(await read('a','small',true), {status:'preview',tokens:158464})
+  assert.deepEqual(await read('a','small',true), {status:'preview',tokens:legacy ? 158464 : 223232})
   host.select('a','small',16000)
-  assert.deepEqual(await read('a','small',true), {status:'ready',tokens:174464})
+  assert.deepEqual(await read('a','small',true), {status:'ready',tokens:legacy ? 174464 : 223232})
 })
 
-test('切模型预估与新版 pre-step 一致，显式输出上限沿用，适配器默认值重算', async t => {
+test('切模型预估与真实 pre-step 一致，新版不从触发点扣除显式或默认输出上限', async t => {
   const {host, preset, read} = withPreset(t, {context:{contextWindow:256000}, defaultMaxTokens:32000})
-  for (const [fromAdapter, threshold] of [[false,94464], [true,158464]]) {
+  for (const [fromAdapter, threshold] of [[false,legacy ? 94464 : 223232], [true,legacy ? 158464 : 223232]]) {
     host.select('a','old',96000,fromAdapter)
-    const before = preset.pruned()
+    const before = preset.checks()
     assert.deepEqual(await read('b','new',true), {status:'preview',tokens:threshold})
     await preset.switchStep(threshold - 1, 'b', 'new')
-    assert.equal(preset.pruned(), before)
-    await preset.switchStep(threshold, 'b', 'new')
-    assert.equal(preset.pruned(), before + 1)
+    assert.equal(preset.checks(), before)
+    const atLimit = preset.switchStep(threshold, 'b', 'new')
+    if (legacy) await atLimit
+    else await assert.rejects(atLimit, {code:'MODEL_SWITCH_COMPACTION_FAILED',message:/no safe compaction range/})
+    assert.equal(preset.checks(), before + 1)
   }
 })
 
@@ -126,7 +135,7 @@ test('registry 存在但 Agent、Session 身份或预设引擎无效时不回退
 })
 
 test('异步查询期间切换路由、输出预留、会话或预设绑定，不发布过期精确读数', async t => {
-  for (const change of ['provider', 'model', 'maxTokens', 'adapterDefaults', 'session', 'agent', 'engine']) {
+  for (const change of ['provider', 'model', 'maxTokens', 'adapterDefaults', 'session', 'agent', 'engine', 'retainTail', 'minSummaryTokens', 'summarizationProvider']) {
     await t.test(change, async t => {
       let markEntered, release
       const entered = new Promise(resolve => { markEntered = resolve })
@@ -148,6 +157,13 @@ test('异步查询期间切换路由、输出预留、会话或预设绑定，�
         binding.agent = {...agent}
       } else if (change === 'engine') {
         binding.engine = host.ctx.compaction
+      } else if (['retainTail','minSummaryTokens','summarizationProvider'].includes(change)) {
+        class BasicCompactionEngine {
+          config = {...binding.engine.config, [change]:{
+            retainTail:true, minSummaryTokens:8192, summarizationProvider:'another',
+          }[change]}
+        }
+        binding.engine = new BasicCompactionEngine()
       } else {
         host.select(change === 'provider' ? 'b' : 'a', change === 'model' ? 'n' : 'm', change === 'maxTokens' ? 64000 : 32000)
       }
@@ -157,24 +173,24 @@ test('异步查询期间切换路由、输出预留、会话或预设绑定，�
   }
 })
 
-test('registry 缺失时保留宿主兼容：逐一与宿主在边界前后的真实裁剪判定对照', async () => {
+test('registry 缺失时保留宿主兼容：逐一与宿主在边界前后的真实压缩判定对照', async () => {
   const info = {context:{contextWindow:600000},defaultMaxTokens:20000}
   const f = setup({thresholdRatio:.63,headroomTokens:17000,retainRatio:.11,modelPolicies:[
     {provider:'B',model:'shared',thresholdRatio:.92,headroomTokens:75000,retainTokens:20000}
   ]}, info)
   try {
     for (const [provider,maxTokens,window,expected] of [
-      ['A',undefined,600000,378000], ['B',160000,600000,365000], ['B',undefined,800000,705000]
+      ['A',undefined,600000,378000], ['B',160000,600000,legacy ? 365000 : 525000], ['B',undefined,800000,legacy ? 705000 : 725000]
     ]) {
       info.context.contextWindow = window
       f.select(provider,'shared',maxTokens)
-      const before = f.pruned()
+      const before = f.checks()
       assert.deepEqual(await f.read(provider,'shared'), {status:'ready',tokens:expected})
-      assert.equal(f.pruned(),before,'只读取值时不应触发引擎裁剪')
+      assert.equal(f.checks(),before,'只读取值时不应触发引擎裁剪')
       await f.step(expected - 1)
-      assert.equal(f.pruned(),before)
+      assert.equal(f.checks(),before)
       await f.step(expected)
-      assert.equal(f.pruned(),before + 1)
+      assert.equal(f.checks(),before + 1)
     }
     assert.deepEqual(await f.read('A','shared'),{status:'unavailable'},'新选择还没有实际请求头时不能显示之前的路由')
     info.context.contextWindow=60000
@@ -191,11 +207,48 @@ test('关闭自动压缩、未知引擎、无有效保留预算、会话或路�
     assert.deepEqual(await readSessionThreshold(null,'s','x','y'),{status:'unavailable'})
   } finally { await f.ctx.fiber.dispose() }
   const info = {context:{contextWindow:100000},defaultMaxTokens:10000}
-  const f2 = setup({thresholdRatio:.55,headroomTokens:20000,retainTokens:58000}, info)
+  const f2 = setup({thresholdRatio:.55,headroomTokens:20000,retainTail:true,retainTokens:58000}, info)
   try {
     assert.deepEqual(await f2.read('x','y'),{status:'unavailable'})
     assert.equal(f2.queries(),0)
     f2.select('x','y')
     assert.deepEqual(await f2.read('x','y'),{status:'unavailable'})
   } finally { await f2.ctx.fiber.dispose() }
+})
+
+test('同模型摘要需要可用输出预算，独立摘要路由不受此限制', {skip:legacy}, async t => {
+  const f = setup({thresholdRatio:.99, headroomTokens:20000, minSummaryTokens:15001,
+    modelPolicies:[
+      {provider:'a',model:'enough',minSummaryTokens:15000},
+      {provider:'a',model:'external',summarizationProvider:'b',summarizationModel:'summary'},
+    ]}, {context:{contextWindow:256000},defaultMaxTokens:64000})
+  t.after(() => f.ctx.fiber.dispose())
+  f.select('a','short')
+  assert.deepEqual(await f.read('a','short'),{status:'unavailable'})
+  await assert.rejects(f.step(236000), /minSummaryTokens/)
+  for (const model of ['enough','external']) {
+    f.select('a',model)
+    assert.deepEqual(await f.read('a',model),{status:'ready',tokens:236000})
+    const before = f.checks()
+    await f.step(236000)
+    assert.equal(f.checks(),before+1)
+  }
+})
+
+test('只有启用按比例保留尾部时才需要扣除请求输出预算', {skip:legacy}, async t => {
+  const f = setup({retainTail:true,retainRatio:.1,modelPolicies:[
+    {provider:'a',model:'fixed',retainTokens:5000},
+    {provider:'a',model:'off',retainTail:false,retainTokens:255000},
+  ]}, {context:{contextWindow:256000},defaultMaxTokens:256000})
+  t.after(() => f.ctx.fiber.dispose())
+  f.select('a','ratio')
+  assert.deepEqual(await f.read('a','ratio'),{status:'unavailable'})
+  await assert.rejects(f.step(223232), /retainRatio/)
+  for (const model of ['fixed','off']) {
+    f.select('a',model)
+    assert.deepEqual(await f.read('a',model),{status:'ready',tokens:223232})
+    const before = f.checks()
+    await f.step(223232)
+    assert.equal(f.checks(),before+1)
+  }
 })
