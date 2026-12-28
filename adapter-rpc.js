@@ -106,6 +106,14 @@ const issues = {
   workspace_routing: '账号工作区路由异常', catalog: '模型目录异常', stdio: '组件通信中断',
   filesystem: '组件无法读写工作目录', timeout: '组件操作超时', proxy: '代理连接失败', tls: '安全连接失败',
 }
+export async function requestRpc(peer, method, params, tier) {
+  try { return await peer.request(method, params) }
+  catch (error) {
+    if (error?.name === 'AbortError') throw error
+    throw rpcFailure(error, tier, method)
+  }
+}
+
 export function rpcFailure(error, tier, phase = 'chat/prepare') {
   if (error instanceof LlmError) return error
   const reason = error?.reason

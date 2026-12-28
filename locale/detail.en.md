@@ -4,13 +4,13 @@
 
 Use your ChatGPT accounts in [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) on the desktop. Pick a model under the account you want to use, work with DSH tools, generate and edit images, and check the remaining allowance in the sidebar.
 
-**Tested configuration** · Plugin `0.14.5` · DSH `0.4.0-rc.1` (preview) · Codex `0.177.1`. Offline tests ran on Windows x64.
+**Tested configuration** · Plugin `0.14.6` · DSH `0.4.0-rc.1` (preview) · Codex `0.177.1`. Offline tests ran on Windows x64.
 
 > This is an independent community plugin for a trusted local desktop. Bind DSH to loopback and turn off remote access. Chat and images use the selected account’s allowance. Available models and tools depend on your plan and workspace.
 
 ## Quick start
 
-1. For the local build, use `dsh-chatgpt-accounts-0.14.5.tgz` or [build from source](../CONTRIBUTING.md). Public releases are on [GitHub](https://github.com/Carvyo/dsh-chatgpt-accounts/releases). The source ZIP is for development.
+1. For the local build, use `dsh-chatgpt-accounts-0.14.6.tgz` or [build from source](../CONTRIBUTING.md). Public releases are on [GitHub](https://github.com/Carvyo/dsh-chatgpt-accounts/releases). The source ZIP is for development.
 2. In DSH, open **Plugins → Add plugin**, select the package and enable it. Installation and updates need internet access to fetch the Codex component for your platform.
 3. Open **Plugins → ChatGPT accounts → Settings** and choose **Sign in with ChatGPT**. Confirm your account and workspace on OpenAI’s page. If the browser does not open, choose **Authorize in browser**. Keep the authorization link private.
 4. Back in DSH, choose a model and reasoning level under **ChatGPT · account name** in the conversation model picker. Models sync on sign-in. Use **Models → Sync models** whenever you want to refresh the list.
@@ -32,6 +32,8 @@ The screenshots use sample data and show the Chinese interface. [Light theme](..
 | Check the compaction threshold | The conversation context panel estimates the threshold before sending. Since DSH 0.4.0-alpha.2, the active window ratio and compaction headroom determine the threshold. Output reservation only affects a proportionally retained conversation tail. Hide it under **Preferences**. |
 
 Sync queries the account and workspace catalog without sending a test message. New models are enabled by default. Disabled models and custom windows survive a sync. **Enablement and window settings are shared across local accounts by model ID.** A failed sync leaves the old list in place.
+
+GPT-6.3 Astra can reuse a fixed Codex parent template across new chats and independent subagents in the same workspace. This requires matching account and login, preset, model settings, tools, effort, speed tier, and a matching prefix of system instructions, workspace instructions and skill catalog. Conversation history, tool results and Persistent budgets stay in separate temporary branches. Without trusted workspace context, templates stay separate. Restarting the plugin clears the in-memory index. Cache hits depend on the service.
 
 A running task uses the loaded catalog. If parameters for the selected model are missing, the plugin asks you to sync before sending history. Persistent mode keeps budget instructions in a stable position during each DSH turn. After an update, a long pause or changes to effort, history or tools, the service may need to rebuild its prompt cache. Compare consecutive requests for the same task in the Requests view. The service reports cache usage.
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-chatgpt-accounts",
-  "version": "0.14.5",
+  "version": "0.14.6",
   "type": "module",
   "description": "Manage ChatGPT accounts, sync models, track usage and generate or edit images in DeepSeek Harness through Codex.",
   "license": "MIT",
@@ -45,6 +45,7 @@
     "Tests 测试/accounts.test.mjs",
     "Tests 测试/adapter.test.mjs",
     "Tests 测试/channel-image-task.test.mjs",
+    "Tests 测试/chat-templates.test.mjs",
     "Tests 测试/client-quota.test.mjs",
     "Tests 测试/compaction-threshold.test.mjs",
     "Tests 测试/diagnostics.test.mjs",
@@ -80,6 +81,7 @@
     "adapter-tool-schema.js",
     "adapter.js",
     "channel-image-task.js",
+    "chat-templates.js",
     "client.js",
     "codex-response-usage.js",
     "compaction-threshold.js",

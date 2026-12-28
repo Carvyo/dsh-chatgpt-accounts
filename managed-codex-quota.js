@@ -27,6 +27,7 @@ function stageFailure(stage, error, defaults = {}) {
   const rpcCode = Number.isInteger(error?.code) && error.code >= -32768 && error.code <= -32000 ? error.code : null
   let reason = defaults.reason || 'error', issue = defaults.issue
   if (stage === 'thread/resume' && /no rollout found for thread id|thread not found|no (?:saved )?thread found|thread [^\n]{1,100}not found/i.test(detail)) issue = 'thread_not_found'
+  else if (stage === 'thread/resume' && rpcCode === -32600 && /already has an active writer/i.test(detail)) issue = 'thread_busy'
   else if (/dynamic tool (?:name|namespace)|duplicate dynamic tool name/i.test(detail)) { reason = 'invalid_params'; issue = 'tool_name' }
   else if (/dynamic tool input schema/i.test(detail)) { reason = 'invalid_params'; issue = 'tool_schema' }
   else if (/workspace routing|routing discovery/i.test(detail)) { reason = 'network'; issue = 'workspace_routing' }
@@ -436,7 +437,7 @@ export function createManagedQuota(stateDir, options = {}) {
     const directory = profile(id)
     if (!directory || disposed) throw stageFailure('account/read', null, { reason: 'not_logged_in' })
     return operation(id, chat ? options.chatTimeout ?? 60 * 60 * 1000 : options.timeout ?? 30000, signal, async running => {
-      let peer, cwd, scratch, modelCatalog, budget, refreshed, staged, unlock, accepted = false
+      let peer, cwd, scratch, modelCatalog, modelStamp, budget, refreshed, staged, unlock, accepted = false
       const workspace = resolve(stateDir, 'codex-chat-work')
       try {
         // app-server 在启动时选定目录。先拉取，再让 model/list 和后续聊天使用同一份数据。
@@ -457,9 +458,12 @@ export function createManagedQuota(stateDir, options = {}) {
           finally { release() }
           // 在启动聊天组件和注入历史之前核对实际型号，包含 Ultra 和普通聊天。
           const selected = modelId ?? task?.model
-          if (selected && !models.some(model => model.slug === selected && (!model.visibility || model.visibility === 'list'))) {
+          const entry = selected && models.find(model => model.slug === selected && (!model.visibility || model.visibility === 'list'))
+          if (selected && !entry) {
             throw stageFailure('models/load', null, { issue: 'missing_model' })
           }
+          // 在临时副本移除预算模板之前取摘要。目录变化时不能沿用旧的模型说明。
+          if (entry) modelStamp = createHash('sha256').update(JSON.stringify(entry)).digest('hex')
           budget = persistentBudget(models, task, taskClocks, directory)
           if (budget) models = budget.models
           // 将官方目录的宿主工具切换成 DSH 的函数调用。保留账号窗口、有效预算、速度、推理及可见性字段。
@@ -469,6 +473,7 @@ export function createManagedQuota(stateDir, options = {}) {
             shell_type: 'disabled', apply_patch_tool_type: null, supports_search_tool: false })) }), { flag: 'wx', mode: 0o600 })
         }
         peer = connect(directory, options, running, cwd, modelCatalog)
+        if (modelStamp) peer.modelStamp = modelStamp
         if (budget) peer.persistentBudget = budget.item
         await peer.initialize()
         const before = await identity(peer, expected)

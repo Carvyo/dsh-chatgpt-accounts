@@ -1,66 +1,14 @@
 import {LlmError} from '@deepseek-ai/dsh-llm'
-import {createHash} from 'node:crypto'
+import {chatThread} from './chat-templates.js'
 import {requestOf} from './Upstream 参考实现/lib/convert/harness.js'
 import {prepareImages} from './Upstream 参考实现/lib/convert/images.js'
-import {rpcInput, rpcFailure, outputBlocks, dshUsage} from './adapter-rpc.js'
+import {rpcInput, rpcFailure, requestRpc, outputBlocks, dshUsage} from './adapter-rpc.js'
 
 const unapprovedItems = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'collabAgentToolCall',
   'subAgentActivity', 'webSearch', 'imageView', 'imageGeneration', 'contextCompaction'])
-const templates = new WeakMap()
 const usageWaitMs = 1200
 const toolDeliveryQuietMs = 40
 const nativeToolWaitMs = 60_000
-
-async function requestRpc(peer, method, params, tier) {
-  try { return await peer.request(method, params) }
-  catch (error) {
-    if (error?.name === 'AbortError') throw error
-    throw rpcFailure(error, tier, method)
-  }
-}
-
-async function chatThread(peer, payload, model, account, generation, request, owner, signal) {
-  const key = createHash('sha256').update(JSON.stringify([account.id, generation,
-    request.sessionId ?? null, request.purpose ?? null, payload.thread])).digest('hex')
-  // 让模板与本次 turn/start 使用同一档位，避免每步末尾追加 configuration_update。
-  // 普通档位仍能共用模板，持续模式的预算模板继续独立。
-  if (payload.templateEffort) payload.thread.config.model_reasoning_effort = payload.templateEffort
-  if (!templates.has(owner)) templates.set(owner, new Map())
-  const cache = templates.get(owner)
-  let templateId = cache.get(key)
-  if (templateId) {
-    try {
-      // 冷启动后重新载入同一模板。仅保存固定说明及工具声明，用户消息全在临时分支内。
-      const saved = await peer.request('thread/resume', {threadId: templateId, cwd: peer.cwd,
-        excludeTurns: true, runtimeWorkspaceRoots: [], sandbox: 'read-only', approvalPolicy: 'never',
-        model: model.id, config: payload.thread.config, baseInstructions: payload.thread.baseInstructions})
-      if (saved.thread?.id !== templateId || saved.model && saved.model !== model.id) templateId = null
-    } catch (error) {
-      signal.throwIfAborted()
-      if (error?.issue !== 'thread_not_found' && error?.status !== 404) throw rpcFailure(error, null, 'thread/resume')
-      templateId = null
-    }
-    cache.delete(key)
-  }
-  if (!templateId) {
-    const source = await requestRpc(peer, 'thread/start', {...payload.thread, cwd: peer.cwd})
-    templateId = source?.thread?.id
-    if (!templateId || source.model && source.model !== model.id)
-      throw new LlmError('Codex 未能启动所选模型。', 'UNKNOWN_MODEL')
-    // 空模板尚未落盘，官方需要收到第一条信息才能创建临时分支。
-    await requestRpc(peer, 'thread/inject_items', {threadId: templateId, items: [{type:'message', role:'developer',
-      content:[{type:'input_text', text:'DeepSeek Harness supplies the conversation history for this request.'}]}]})
-  }
-  cache.set(key, templateId)
-  if (cache.size > 128) cache.delete(cache.keys().next().value)
-  signal.throwIfAborted()
-  // 官方在此模式关闭独立的自动压缩。DSH 自己的窗口和历史管理始终生效。
-  const result = await requestRpc(peer, 'thread/fork', {threadId:templateId, ephemeral:true,
-    experimentalPredictionMode:true, excludeTurns:true})
-  if (!result?.thread?.id || result.model && result.model !== model.id)
-    throw new LlmError('Codex 未能创建使用所选模型的会话。', 'UNKNOWN_MODEL')
-  return result.thread.id
-}
 
 async function runTurn(peer, signal, args) {
   const {payload, request, model, tier, emit, onLimits, generation, afterClose} = args
@@ -70,7 +18,8 @@ async function runTurn(peer, signal, args) {
     payload.thread.config.model_reasoning_effort = 'persistent'
     payload.history.splice(payload.task.at, 0, peer.persistentBudget)
   }
-  const threadId = await chatThread(peer, payload, model, args.account, generation, request, args.owner, signal)
+  const threadId = await chatThread(peer, args, signal)
+  signal.throwIfAborted()
   if (payload.history.length) await requestRpc(peer, 'thread/inject_items', {threadId, items: payload.history})
   signal.throwIfAborted()
   const terminal = Promise.withResolvers()
@@ -245,7 +194,8 @@ export async function* streamAccount(ctx, services, account, model, options) {
   const request = await prepareImages(requestOf({...options, signal}), {
     resolveModel: async () => model, resolveAttachments: () => ctx.get('attachments'),
   })
-  const payload = rpcInput(request, model, services.persistentTurn?.(options), generation)
+  const turn = services.persistentTurn?.(options)
+  const payload = rpcInput(request, model, turn, generation)
   const queue = [], writes = new Set()
   let wake, ended = false, failure
   function emit(chunk) { queue.push(chunk); wake?.() }
@@ -258,7 +208,7 @@ export async function* streamAccount(ctx, services, account, model, options) {
   const run = async () => {
     try {
       const {finish, usage, error} = await accounts.withChatPeer(account.id, generation, signal, (peer, bound) =>
-        runTurn(peer, bound, {payload, request, model, tier, emit, generation, account, owner: accounts, afterClose: closed.promise,
+        runTurn(peer, bound, {payload, request, model, turn, tier, emit, generation, account, owner: accounts, afterClose: closed.promise,
           onLimits: params => track(() => accounts.recordRateLimits?.(account.id, params, generation)),
         }), payload.task, model.id)
       signal.throwIfAborted()

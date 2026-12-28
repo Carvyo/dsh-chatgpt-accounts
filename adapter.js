@@ -117,7 +117,10 @@ export function registerAdapters(ctx, services) {
     const sessionId = agent?.session?.id
     if (signal && !signal.aborted && sessionId && Number.isSafeInteger(turn)) {
       const state = turns.get(signal)
-      if (state?.sessionId !== sessionId || state.turn !== turn) turns.set(signal, {sessionId, turn})
+      const current = state?.sessionId === sessionId && state.turn === turn ? state : {sessionId, turn}
+      current.workspace = agent.session.header?.cwd
+      current.preset = agent.session.header?.agentPreset
+      turns.set(signal, current)
     }
     return next()
   }, {global: true})
